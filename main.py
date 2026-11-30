@@ -213,29 +213,47 @@ def _ensure_warranty_disclaimer(text: str) -> str:
 # funcion resuelve la linea en base a si el texto menciona algun equipo del
 # grupo gratuito — nunca deja la plantilla sin resolver ni un "GRATUITO" sin
 # base real.
+#
+# IMPORTANTE (casos reales: ThinkPad X1 Carbon, PS5, Lenovo 2-en-1, Lenovo
+# Legion 5): al principio esta funcion solo corregia la linea cuando quedaba
+# "sin resolver" (mencionando literalmente "gratuito" en la propia linea de
+# diagnostico). Pero el modelo tambien escribe, con total confianza y sin
+# rastro de la palabra "gratuito", una linea "20€+IVA" ya "resuelta" pero con
+# el valor EQUIVOCADO para un portatil/consola/etc. — ese caso no activaba
+# ninguna correccion. Ahora se detecta CUALQUIER linea de diagnostico (este o
+# no "resuelta") y se recalcula siempre contra las palabras clave del resto
+# del mensaje, salvo que el mensaje mencione explicitamente un "monitor"
+# (ambiguedad real: Legion/ROG/Predator/HP/Dell/Asus/Acer/MSI se usan tanto
+# para portatiles como para monitores, y un monitor de esas marcas SI es de
+# pago) — en ese caso se respeta la decision del modelo sin tocarla.
 _FREE_DIAGNOSTIC_KEYWORDS = (
     "ordenador", "portátil", "portatil", "consola", "surface", "dyson", "thermomix",
     "laptop", "notebook", "pc gaming", " pc ", "mac", "hp", "dell", "lenovo", "asus",
     "msi", "toshiba", "acer", "gigabyte", "xbox", "playstation", "nintendo", "switch",
+    "thinkpad", "legion", "ideapad", "vostro", "inspiron", "pavilion", "zenbook",
+    "vivobook", "aspire", "satellite", "macbook",
 )
+_DIAGNOSTIC_LINE_RE = re.compile(r"diagn[oó]stic", re.IGNORECASE)
+_DIAGNOSTIC_COST_RE = re.compile(r"gratuit|20\s*€?\s*\+?\s*iva|20\s*€", re.IGNORECASE)
+_MONITOR_EXCLUSION_RE = re.compile(r"\bmonitor(es)?\b", re.IGNORECASE)
 _DIAGNOSTIC_FREE_LINE = "✅ Diagnostico *GRATUITO*"
 _DIAGNOSTIC_PAID_LINE = "✅ Diagnostico *20€+IVA*"
 
 
 def _ensure_conditional_diagnostic_line(text: str) -> str:
-    """Corrige la linea de diagnostico del bloque de beneficios en dos casos:
-    1. Dice "gratuito" sin ninguna mencion de coste de pago (20€/€) — una
-       afirmacion de gratuidad sin condicion, posiblemente falsa.
-    2. Pega la plantilla condicional completa sin resolver (contiene tanto
-       "gratuito" como "20€/€" en la misma linea, listando ambas opciones).
-    En ambos casos se reemplaza por la UNICA linea que corresponde, decidida
-    buscando palabras del grupo gratuito en el resto del mensaje."""
+    """Corrige la linea de diagnostico del bloque de beneficios. Detecta
+    CUALQUIER linea de diagnostico con coste (resuelta o no) y la recalcula
+    en base a si el resto del mensaje menciona algun equipo del grupo
+    gratuito, salvo que el mensaje mencione explicitamente "monitor"
+    (ambiguedad real con marcas/lineas compartidas con portatiles)."""
     if _BENEFITS_BLOCK_MARKER not in text:
         return text
 
     lines = text.split("\n")
-    changed = False
-    diag_idx = [i for i, l in enumerate(lines) if "diagn" in l.lower() and "gratuit" in l.lower()]
+    diag_idx = [
+        i for i, l in enumerate(lines)
+        if _DIAGNOSTIC_LINE_RE.search(l) and _DIAGNOSTIC_COST_RE.search(l)
+    ]
     if not diag_idx:
         return text
 
@@ -243,14 +261,24 @@ def _ensure_conditional_diagnostic_line(text: str) -> str:
     # diagnostico — esas lineas pueden listar "ordenadores/portatiles/..."
     # como parte de la plantilla sin resolver, lo que daria un falso
     # positivo si se buscara en el texto completo.
-    rest_lower = "\n".join(l for i, l in enumerate(lines) if i not in diag_idx).lower()
+    rest_text = "\n".join(l for i, l in enumerate(lines) if i not in diag_idx)
+    rest_lower = rest_text.lower()
+
+    if _MONITOR_EXCLUSION_RE.search(rest_text):
+        # Ambiguedad real (p.ej. "monitor Dell", "monitor Legion") — no
+        # hay forma fiable de decidir por palabras clave, se respeta lo
+        # que decidio el modelo.
+        return text
+
     es_gratuito = any(kw in rest_lower for kw in _FREE_DIAGNOSTIC_KEYWORDS)
     resolved = _DIAGNOSTIC_FREE_LINE if es_gratuito else _DIAGNOSTIC_PAID_LINE
 
+    changed = False
     for i in diag_idx:
-        logger.warning(f"Linea de diagnostico sin resolver o sin condicion — corregida por codigo a: {resolved}")
-        lines[i] = resolved
-        changed = True
+        if lines[i].strip() != resolved:
+            logger.warning(f"Linea de diagnostico incorrecta o sin resolver — corregida por codigo a: {resolved}")
+            lines[i] = resolved
+            changed = True
     return "\n".join(lines) if changed else text
 
 
@@ -370,7 +398,7 @@ async def receive_message(request: Request):
                     "Lo bueno es que:\n"
                     "✅ El diagnóstico es *GRATUITO* para la mayoría de equipos (ordenadores, portátiles, "
                     "consolas, Surface, Dyson, Thermomix...)\n"
-                    "✅ Para otros equipos tiene un coste de *20€ + IVA*, que se descuenta si decides reparar 💶\n\n"
+                    "✅ Para otros equipos tiene un coste de *20€ + IVA* (se descuenta si aceptas el presupuesto) 💶\n\n"
                     "📌 Puedes traerlo directamente al local 🏪 sin cita previa (L-V 09:30-18:00), "
                     "o si lo prefieres, podemos ir a buscarlo con nuestro *servicio de recogida a domicilio* 🚚 "
                     "(15€ recogida + 15€ envío de vuelta, solo península).\n\n"
@@ -1027,7 +1055,7 @@ async def chatwoot_webhook(request: Request):
                         "Lo bueno es que:\n"
                         "✅ El diagnóstico es *GRATUITO* para la mayoría de equipos (ordenadores, portátiles, "
                         "consolas, Surface, Dyson, Thermomix...)\n"
-                        "✅ Para otros equipos tiene un coste de *20€ + IVA*, que se descuenta si decides reparar 💶\n\n"
+                        "✅ Para otros equipos tiene un coste de *20€ + IVA* (se descuenta si aceptas el presupuesto) 💶\n\n"
                         "📌 Puedes traerlo directamente al local 🏪 sin cita previa (L-V 09:30-18:00), "
                         "o si lo prefieres, podemos ir a buscarlo con nuestro *servicio de recogida a domicilio* 🚚 "
                         "(15€ recogida + 15€ envío de vuelta, solo península).\n\n"
