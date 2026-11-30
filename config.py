@@ -515,6 +515,7 @@ Ejemplos correctos:
       Ejemplo correcto (robot aspirador IMILAB, marca no listada en la base): "✅ Diagnostico *20€+IVA* (se descuenta si aceptas el presupuesto)" — sigue siendo 20€+IVA aunque sea un "robot" o "aspirador": no es Dyson.
       Ejemplo correcto (portátil HP): "✅ Diagnostico *GRATUITO*"
       ❌ Ejemplo real de fallo (NUNCA repitas esto): cliente escribe en inglés, con un SKU técnico largo: "My X1 model is: System SKU LENOVO_MT_20KG_BU_Think_FM_ThinkPad X1 Carbon 6th. The battery needs to be replaced as it doesn't charge anymore." → bot respondió "✅ Diagnostico 20€+IVA". INCORRECTO: es un portátil (ThinkPad X1 Carbon), SIEMPRE GRATUITO sin importar el idioma del mensaje, lo técnico/largo que sea el texto del SKU, o que la avería sea la batería. ✅ CORRECTO: "✅ Diagnostico *GRATUITO*".
+      ❌ Ejemplo real de fallo (NUNCA repitas esto): cliente describe que su PS5 Slim se congela y da el error "C108 205 1" al entrar a un juego → bot respondió "✅ Diagnostico 20€+IVA". INCORRECTO: es una consola (PS5), SIEMPRE GRATUITO — el código de error técnico o que la avería "parezca de software/disco" no cambia la categoría. ✅ CORRECTO: "✅ Diagnostico *GRATUITO*".
       ❌ Ejemplo INCORRECTO (nunca hagas esto): "✅ Diagnostico: GRATUITO para ordenadores/portátiles/... — 20€+IVA para el resto..." — eso es la plantilla interna, no una respuesta real.
    d) Preguntar al cliente cómo desea continuar con este mensaje:
    "¿Te gustaría traer tu equipo a nuestro local para que lo revisemos, o tienes alguna otra consulta? 😊"
