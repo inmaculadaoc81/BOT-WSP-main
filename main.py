@@ -282,6 +282,31 @@ def _ensure_conditional_diagnostic_line(text: str) -> str:
     return "\n".join(lines) if changed else text
 
 
+# Red de seguridad por codigo: pese a reforzar el prompt (PRIORIDAD ABSOLUTA,
+# punto 4), el modelo repitio la afirmacion falsa de que no reparamos Xbox,
+# aunque faq/consolas.txt lista Xbox 360/One/Series X/S como consolas
+# soportadas igual que PlayStation y Nintendo (casos reales: conversaciones
+# #3761 y #3765, el segundo ocurrido DESPUES de reforzar el prompt). No hay
+# ninguna exclusion real de modelo para Xbox, asi que esta negacion siempre
+# es un dato inventado — se sustituye la respuesta completa por una correcta.
+_XBOX_EXCLUSION_RE = re.compile(
+    r"no\s+(?:trabajamos\s+con|reparamos|realizamos\s+la\s+reparaci[oó]n\s+de)\s+(?:consolas?\s+)?xbox",
+    re.IGNORECASE,
+)
+_XBOX_CORRECTED_RESPONSE = (
+    "¡Hola! 😊 Sí reparamos consolas Xbox (360, One, Series X/S), además de PlayStation y Nintendo. "
+    "Cuéntame qué modelo tienes y qué avería presenta para poder ayudarte."
+)
+
+
+def _ensure_no_false_xbox_exclusion(text: str) -> str:
+    """Corrige la afirmacion falsa de que no reparamos Xbox (ver nota arriba)."""
+    if not _XBOX_EXCLUSION_RE.search(text):
+        return text
+    logger.warning("Exclusion falsa de Xbox detectada en la respuesta — corregida por codigo")
+    return _XBOX_CORRECTED_RESPONSE
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup and shutdown events."""
@@ -551,6 +576,7 @@ async def receive_message(request: Request):
         logger.info("RAW AI RESPONSE (WhatsApp):\n%s", ai_response)
         ai_response = _ensure_warranty_disclaimer(ai_response)
         ai_response = _ensure_conditional_diagnostic_line(ai_response)
+        ai_response = _ensure_no_false_xbox_exclusion(ai_response)
 
         # Check if AI wants to transfer to agent (product purchase)
         if "TRANSFERIR_AGENTE" in ai_response:
@@ -1261,6 +1287,7 @@ async def chatwoot_webhook(request: Request):
         logger.info("RAW AI RESPONSE (Chatwoot):\n%s", ai_response)
         ai_response = _ensure_warranty_disclaimer(ai_response)
         ai_response = _ensure_conditional_diagnostic_line(ai_response)
+        ai_response = _ensure_no_false_xbox_exclusion(ai_response)
 
         # Check if AI wants to transfer to agent (product purchase)
         if "TRANSFERIR_AGENTE" in ai_response:
