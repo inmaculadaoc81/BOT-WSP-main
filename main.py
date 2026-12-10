@@ -307,6 +307,102 @@ def _ensure_no_false_xbox_exclusion(text: str) -> str:
     return _XBOX_CORRECTED_RESPONSE
 
 
+# Red de seguridad por codigo: pese a que config.py ya documentaba este caso
+# exacto como ejemplo prohibido (conversion de cintas, tramo de precio por
+# cantidad), el modelo repitio el mismo error con los mismos numeros (6 cintas
+# VHS cobradas a 15€/cinta en vez de 12€/cinta del tramo 5-9) en una
+# conversacion real. Como el precio tiene tramos (1-4: 15€, 5-9: 12€, 10+:
+# 10€, Video8 fijo a 20€ sin tramos), se recalcula por codigo cuando no
+# coincide con la cantidad real indicada en la propia respuesta.
+_CINTAS_TIER_RE = re.compile(
+    r"(?P<qty>\d+)\s*cintas?[^\n€]{0,60}?[×xX]\s*(?P<unit>\d+(?:[.,]\d+)?)\s*€\s*\+?\s*IVA/cinta\s*=\s*"
+    r"(?P<amount>\d+(?:[.,]\d+)?)\s*€\s*(?P<tag>\(base\)|\(IVA incluido\))?",
+    re.IGNORECASE,
+)
+_CINTAS_IVA_TOTAL_RE = re.compile(
+    r"IVA\s*21%:\s*(?P<ivaamt>\d+(?:[.,]\d+)?)\s*€(?P<between>.{0,60}?)Total:\s*"
+    r"(?P<total>\d+(?:[.,]\d+)?)\s*€\s*\(IVA incluido\)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _cintas_tier_unit_price(qty: int) -> int:
+    if qty <= 4:
+        return 15
+    if qty <= 9:
+        return 12
+    return 10
+
+
+def _fmt_eur(value: float) -> str:
+    return f"{value:.2f}".replace(".", ",")
+
+
+def _ensure_correct_tape_pricing_tier(text: str) -> str:
+    """Corrige el tramo de precio de conversion de cintas si no coincide con la cantidad (ver nota arriba)."""
+    match = _CINTAS_TIER_RE.search(text)
+    if not match:
+        return text
+    qty = int(match.group("qty"))
+    unit = float(match.group("unit").replace(",", "."))
+    if unit == 20:
+        return text  # Vídeo8 es precio fijo, no tiene tramos por cantidad.
+    correct_unit = _cintas_tier_unit_price(qty)
+    if unit == correct_unit:
+        return text
+    logger.warning(
+        "Tramo de precio de cintas incorrecto detectado (%s cintas a %s€/cinta, correcto %s€/cinta) — corregido por codigo",
+        qty, match.group("unit"), correct_unit,
+    )
+    base = qty * correct_unit
+    total_with_iva = round(base * 1.21, 2)
+    tag = (match.group("tag") or "").lower()
+    if tag == "(base)":
+        new_fragment = f"{qty} cintas × {correct_unit}€+IVA/cinta = {_fmt_eur(base)}€ (base)"
+        text = text[:match.start()] + new_fragment + text[match.end():]
+        iva_total_match = _CINTAS_IVA_TOTAL_RE.search(text, match.start())
+        if iva_total_match:
+            iva_amount = round(base * 0.21, 2)
+            new_iva_total = (
+                f"IVA 21%: {_fmt_eur(iva_amount)}€{iva_total_match.group('between')}"
+                f"Total: {_fmt_eur(total_with_iva)}€ (IVA incluido)"
+            )
+            text = text[:iva_total_match.start()] + new_iva_total + text[iva_total_match.end():]
+    else:
+        new_fragment = f"{qty} cintas × {correct_unit}€+IVA/cinta = {_fmt_eur(total_with_iva)}€ (IVA incluido)"
+        text = text[:match.start()] + new_fragment + text[match.end():]
+    return text
+
+
+# Red de seguridad por codigo: config.py ya documentaba este caso exacto como
+# ejemplo prohibido (texto del flujo de ALQUILER filtrandose en un mensaje de
+# conversion de cintas), y el modelo lo repitio en una conversacion real con
+# las mismas frases ("al alquilar por 7 dias...", "las devoluciones solo se
+# pueden hacer..."). Esas frases son exclusivas del flujo de alquiler y nunca
+# tienen sentido en un mensaje que tambien habla de cintas, asi que se
+# eliminan por codigo si aparecen juntas.
+_CINTA_ALQUILER_BLEED_LINE_RES = (
+    re.compile(r"^.*alquilar por 7[^\n]*$", re.IGNORECASE | re.MULTILINE),
+    re.compile(r"^.*devoluciones solo se pueden hac[^\n]*$", re.IGNORECASE | re.MULTILINE),
+)
+
+
+def _strip_alquiler_boilerplate_from_cinta_messages(text: str) -> str:
+    """Quita frases del flujo de ALQUILER filtradas por error en mensajes de CINTAS (ver nota arriba)."""
+    if not re.search(r"cinta", text, re.IGNORECASE):
+        return text
+    cleaned = text
+    stripped_any = False
+    for pattern in _CINTA_ALQUILER_BLEED_LINE_RES:
+        if pattern.search(cleaned):
+            cleaned = pattern.sub("", cleaned)
+            stripped_any = True
+    if not stripped_any:
+        return text
+    logger.warning("Texto de ALQUILER filtrado en mensaje de CINTAS detectado — eliminado por codigo")
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup and shutdown events."""
@@ -577,6 +673,8 @@ async def receive_message(request: Request):
         ai_response = _ensure_warranty_disclaimer(ai_response)
         ai_response = _ensure_conditional_diagnostic_line(ai_response)
         ai_response = _ensure_no_false_xbox_exclusion(ai_response)
+        ai_response = _ensure_correct_tape_pricing_tier(ai_response)
+        ai_response = _strip_alquiler_boilerplate_from_cinta_messages(ai_response)
 
         # Check if AI wants to transfer to agent (product purchase)
         if "TRANSFERIR_AGENTE" in ai_response:
@@ -1288,6 +1386,8 @@ async def chatwoot_webhook(request: Request):
         ai_response = _ensure_warranty_disclaimer(ai_response)
         ai_response = _ensure_conditional_diagnostic_line(ai_response)
         ai_response = _ensure_no_false_xbox_exclusion(ai_response)
+        ai_response = _ensure_correct_tape_pricing_tier(ai_response)
+        ai_response = _strip_alquiler_boilerplate_from_cinta_messages(ai_response)
 
         # Check if AI wants to transfer to agent (product purchase)
         if "TRANSFERIR_AGENTE" in ai_response:
