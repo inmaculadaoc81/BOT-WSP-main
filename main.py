@@ -237,7 +237,7 @@ _DIAGNOSTIC_LINE_RE = re.compile(r"diagn[oó]stic", re.IGNORECASE)
 _DIAGNOSTIC_COST_RE = re.compile(r"gratuit|20\s*€?\s*\+?\s*iva|20\s*€", re.IGNORECASE)
 _MONITOR_EXCLUSION_RE = re.compile(r"\bmonitor(es)?\b", re.IGNORECASE)
 _DIAGNOSTIC_FREE_LINE = "✅ Diagnostico *GRATUITO*"
-_DIAGNOSTIC_PAID_LINE = "✅ Diagnostico *20€+IVA*"
+_DIAGNOSTIC_PAID_LINE = "✅ Diagnostico *20€+IVA* (se descuenta si aceptas el presupuesto)"
 
 
 def _ensure_conditional_diagnostic_line(text: str) -> str:
