@@ -688,6 +688,17 @@ async def receive_message(request: Request):
             try:
                 equipos = await kelatos_svc.get_available_equipos()
                 extra_context_parts.append(sheets_svc.format_equipos_for_prompt(equipos))
+            except KelatosApiUnavailable as e:
+                logger.error(f"Kelatos API no disponible al buscar equipos de alquiler: {e}")
+                extra_context_parts.append(
+                    "[EQUIPOS DISPONIBLES PARA ALQUILER]\n"
+                    "ERROR TECNICO: el sistema de consulta de equipos no esta disponible ahora mismo. "
+                    "Esto NO significa que no haya stock disponible.\n"
+                    "INSTRUCCIONES: Discúlpate con el cliente, indica que el sistema de consulta está "
+                    "teniendo un problema técnico temporal y pídele que lo intente de nuevo en unos "
+                    "minutos, u ofrece transferirlo con un compañero. NUNCA digas que no hay equipos "
+                    "disponibles ni que el stock está vacío."
+                )
             except Exception as e:
                 logger.error(f"Error fetching rental equipment: {e}", exc_info=True)
 
@@ -695,6 +706,18 @@ async def receive_message(request: Request):
             try:
                 cargadores = await kelatos_svc.get_cargadores_disponibles()
                 extra_context_parts.append(sheets_svc.format_cargadores_for_prompt(cargadores))
+            except KelatosApiUnavailable as e:
+                logger.error(f"Kelatos API no disponible al buscar cargadores: {e}")
+                extra_context_parts.append(
+                    "[CARGADORES DISPONIBLES - DON CARGADOR]\n"
+                    "ERROR TECNICO: el sistema de consulta de cargadores no esta disponible ahora mismo. "
+                    "Esto NO significa que no tengamos ese cargador.\n"
+                    "INSTRUCCIONES: Discúlpate con el cliente, indica que el sistema de consulta está "
+                    "teniendo un problema técnico temporal, y pídele que lo intente de nuevo en unos "
+                    "minutos o que envíe la marca y modelo del cargador a soporte@kelatos.com para "
+                    "confirmarle disponibilidad y precio manualmente. NUNCA digas que no tenemos ese "
+                    "cargador ni que no hay información de stock, como si el catálogo estuviera vacío."
+                )
             except Exception as e:
                 logger.error(f"Error fetching cargadores: {e}", exc_info=True)
 
@@ -1408,6 +1431,17 @@ async def chatwoot_webhook(request: Request):
             try:
                 equipos = await kelatos_svc.get_available_equipos()
                 extra_context_parts.append(sheets_svc.format_equipos_for_prompt(equipos))
+            except KelatosApiUnavailable as e:
+                logger.error(f"Kelatos API no disponible al buscar equipos de alquiler: {e}")
+                extra_context_parts.append(
+                    "[EQUIPOS DISPONIBLES PARA ALQUILER]\n"
+                    "ERROR TECNICO: el sistema de consulta de equipos no esta disponible ahora mismo. "
+                    "Esto NO significa que no haya stock disponible.\n"
+                    "INSTRUCCIONES: Discúlpate con el cliente, indica que el sistema de consulta está "
+                    "teniendo un problema técnico temporal y pídele que lo intente de nuevo en unos "
+                    "minutos, u ofrece transferirlo con un compañero. NUNCA digas que no hay equipos "
+                    "disponibles ni que el stock está vacío."
+                )
             except Exception as e:
                 logger.error(f"Error fetching rental equipment: {e}", exc_info=True)
 
@@ -1415,6 +1449,18 @@ async def chatwoot_webhook(request: Request):
             try:
                 cargadores = await kelatos_svc.get_cargadores_disponibles()
                 extra_context_parts.append(sheets_svc.format_cargadores_for_prompt(cargadores))
+            except KelatosApiUnavailable as e:
+                logger.error(f"Kelatos API no disponible al buscar cargadores: {e}")
+                extra_context_parts.append(
+                    "[CARGADORES DISPONIBLES - DON CARGADOR]\n"
+                    "ERROR TECNICO: el sistema de consulta de cargadores no esta disponible ahora mismo. "
+                    "Esto NO significa que no tengamos ese cargador.\n"
+                    "INSTRUCCIONES: Discúlpate con el cliente, indica que el sistema de consulta está "
+                    "teniendo un problema técnico temporal, y pídele que lo intente de nuevo en unos "
+                    "minutos o que envíe la marca y modelo del cargador a soporte@kelatos.com para "
+                    "confirmarle disponibilidad y precio manualmente. NUNCA digas que no tenemos ese "
+                    "cargador ni que no hay información de stock, como si el catálogo estuviera vacío."
+                )
             except Exception as e:
                 logger.error(f"Error fetching cargadores: {e}", exc_info=True)
 

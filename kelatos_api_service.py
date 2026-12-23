@@ -204,12 +204,14 @@ class KelatosApiService:
         de Alquileres. Mismo filtro de disponibilidad que el original: activo,
         estado=DISPONIBLE, sin defectos, sin observaciones. Devuelve la misma
         forma de dict (marca/modelo/tipo/sistema_operativo/caracteristicas)
-        que espera format_equipos_for_prompt() (sheets_service.py, sin tocar)."""
-        try:
-            data = await self._get("/v1/equipos")
-        except KelatosApiUnavailable as e:
-            logger.error(f"No se pudo consultar equipos de alquiler: {e}")
-            return []
+        que espera format_equipos_for_prompt() (sheets_service.py, sin tocar).
+
+        No se atrapa KelatosApiUnavailable aqui: un fallo/timeout real del
+        backend se propaga para que main.py lo distinga de "no hay equipos
+        disponibles" (antes se devolvia [] en ambos casos, y el bot le decia
+        al cliente que no habia NINGUN equipo en stock aunque el problema
+        real fuera que la API no respondio a tiempo)."""
+        data = await self._get("/v1/equipos")
         if not data or not data.get("ok"):
             return []
         disponibles: list[dict] = []
@@ -240,15 +242,17 @@ class KelatosApiService:
         disponible — no es solo gestion bajo pedido ciega, hay unidades ya
         en tienda. Se excluyen filas inactivas y entradas de prueba
         (nombre contiene "prueba", usadas para testear el dashboard)."""
-        try:
-            # limit explicito: el default de la API es 100 y ya hay 87 piezas
-            # activas en total (todas las categorias, no solo cargadores) —
-            # sin esto, si el inventario crece se perderian silenciosamente
-            # filas mas alla de la pagina 1.
-            data = await self._get("/v1/stock_piezas", {"limit": 1000})
-        except KelatosApiUnavailable as e:
-            logger.error(f"No se pudo consultar stock de cargadores: {e}")
-            return []
+        # limit explicito: el default de la API es 100 y ya hay 87 piezas
+        # activas en total (todas las categorias, no solo cargadores) — sin
+        # esto, si el inventario crece se perderian silenciosamente filas
+        # mas alla de la pagina 1.
+        # No se atrapa KelatosApiUnavailable aqui: un fallo/timeout real del
+        # backend se propaga para que main.py lo distinga de "no hay
+        # cargadores" (antes se devolvia [] en ambos casos, y el bot le
+        # decia al cliente "no tengo informacion de stock" aunque el cargador
+        # SI existiera y el problema fuera solo que la API no respondio a
+        # tiempo — mismo patron ya corregido en get_repairs_by_phone).
+        data = await self._get("/v1/stock_piezas", {"limit": 1000})
         if not data or not data.get("ok"):
             return []
         cargadores: list[dict] = []
